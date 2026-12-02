@@ -23,6 +23,15 @@ import type {
 } from '../types/database';
 import { getOverallTrackProgress, type ProgressMetric } from '../utils/progress';
 
+export interface ContinueTarget {
+  kind: 'lesson' | 'syllabus' | 'collection';
+  id: string;
+  title: string;
+  subtitle: string;
+  route: string;
+  isResume: boolean;
+}
+
 interface LearningContextValue {
   db: NormalizedDatabase | null;
   loading: boolean;
@@ -34,6 +43,7 @@ interface LearningContextValue {
   bookmarkMap: Map<string, BookmarkItem>;
   overallProgress: ProgressMetric;
   paper1Progress: ProgressMetric;
+  continueTarget: ContinueTarget | null;
   isSearchOpen: boolean;
   openSearch: () => void;
   closeSearch: () => void;
@@ -106,7 +116,6 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({
     savePersistedState(state);
   }, [state]);
 
-  // Global keyboard shortcut Cmd/Ctrl + K for Search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -161,6 +170,129 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({
       percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
     };
   }, [db, completedLessonSet]);
+
+  const getItemLink = useCallback(
+    (kind: 'lesson' | 'syllabus' | 'collection', id: string): string => {
+      if (kind === 'syllabus') {
+        return `/learn/syllabus/${encodeURIComponent(id)}`;
+      }
+      return `/learn/${encodeURIComponent(id)}`;
+    },
+    []
+  );
+
+  const resolveItemRef = useCallback(
+    (kind: 'lesson' | 'syllabus' | 'collection', id: string): StudyItemRef | null => {
+      if (!db || !id) return null;
+      if (kind === 'lesson') {
+        const lesson = db.lessonById.get(id);
+        if (!lesson) return null;
+        return {
+          kind: 'lesson',
+          id: lesson.Topic_ID,
+          title: lesson.Lesson_EN,
+          subtitle: `${lesson.Unit} · ${lesson.Lesson_NE}`,
+          paper: lesson.Paper,
+        };
+      }
+      if (kind === 'collection') {
+        const col = db.collectionById.get(id);
+        if (!col) return null;
+        return {
+          kind: 'collection',
+          id: col.Topic_ID,
+          title: col.title,
+          subtitle: col.Unit,
+          paper: col.Paper,
+        };
+      }
+      const topic = db.syllabusById.get(id);
+      if (!topic) return null;
+      return {
+        kind: 'syllabus',
+        id: topic.ID,
+        title: topic.hasEnglishTranslation ? topic.English_Translation : topic.Topic,
+        subtitle: `${topic.Paper} · ${topic.Chapter}`,
+        paper: topic.Paper,
+      };
+    },
+    [db]
+  );
+
+  // Determine the single best "Continue Learning" target
+  const continueTarget = useMemo<ContinueTarget | null>(() => {
+    if (!db) return null;
+
+    // 1. Most recent incomplete item if user has history
+    for (const rv of state.recentlyViewed) {
+      if (rv.kind === 'lesson') {
+        const lesson = db.lessonById.get(rv.id);
+        if (lesson) {
+          if (!completedLessonSet.has(lesson.Topic_ID)) {
+            return {
+              kind: 'lesson',
+              id: lesson.Topic_ID,
+              title: lesson.Lesson_EN,
+              subtitle: `${lesson.Unit} · ${lesson.Lesson_NE}`,
+              route: rv.videoId
+                ? `/learn/${encodeURIComponent(lesson.Topic_ID)}?v=${encodeURIComponent(rv.videoId)}`
+                : `/learn/${encodeURIComponent(lesson.Topic_ID)}`,
+              isResume: true,
+            };
+          }
+          // If the most recent lesson was just completed, suggest the very next lesson!
+          const next = db.lessons[lesson.orderIndex + 1];
+          if (next && !completedLessonSet.has(next.Topic_ID)) {
+            return {
+              kind: 'lesson',
+              id: next.Topic_ID,
+              title: next.Lesson_EN,
+              subtitle: `Up next · ${next.Unit}`,
+              route: `/learn/${encodeURIComponent(next.Topic_ID)}`,
+              isResume: true,
+            };
+          }
+        }
+      } else if (rv.kind === 'syllabus') {
+        const topic = db.syllabusById.get(rv.id);
+        if (topic && !completedTopicSet.has(topic.ID)) {
+          return {
+            kind: 'syllabus',
+            id: topic.ID,
+            title: topic.hasEnglishTranslation ? topic.English_Translation : topic.Topic,
+            subtitle: `${topic.Paper} · ${topic.Chapter}`,
+            route: `/learn/syllabus/${encodeURIComponent(topic.ID)}`,
+            isResume: true,
+          };
+        }
+      }
+    }
+
+    // 2. First incomplete Paper 1 lesson
+    const nextIncomplete = db.lessons.find((l) => !completedLessonSet.has(l.Topic_ID));
+    if (nextIncomplete) {
+      return {
+        kind: 'lesson',
+        id: nextIncomplete.Topic_ID,
+        title: nextIncomplete.Lesson_EN,
+        subtitle: `${nextIncomplete.Unit} · ${nextIncomplete.Lesson_NE}`,
+        route: `/learn/${encodeURIComponent(nextIncomplete.Topic_ID)}`,
+        isResume: completedLessonSet.size > 0,
+      };
+    }
+
+    // 3. Fallback to first lesson
+    const first = db.lessons[0];
+    if (!first) return null;
+    return {
+      kind: 'lesson',
+      id: first.Topic_ID,
+      title: first.Lesson_EN,
+      subtitle: `${first.Unit} · ${first.Lesson_NE}`,
+      route: `/learn/${encodeURIComponent(first.Topic_ID)}`,
+      isResume: false,
+    };
+  }, [db, state.recentlyViewed, completedLessonSet, completedTopicSet]);
 
   const toggleLessonComplete = useCallback((lessonId: string) => {
     setState((prev) => {
@@ -265,6 +397,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({
   const recordRecentView = useCallback(
     (id: string, kind: 'lesson' | 'syllabus' | 'collection', videoId?: string) => {
       setState((prev) => {
+        const top = prev.recentlyViewed[0];
+        if (top && top.id === id && top.kind === kind && top.videoId === videoId) {
+          return prev;
+        }
         const filtered = prev.recentlyViewed.filter(
           (r) => !(r.id === id && r.kind === kind)
         );
@@ -341,54 +477,6 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   }, []);
 
-  const resolveItemRef = useCallback(
-    (kind: 'lesson' | 'syllabus' | 'collection', id: string): StudyItemRef | null => {
-      if (!db || !id) return null;
-      if (kind === 'lesson') {
-        const lesson = db.lessonById.get(id);
-        if (!lesson) return null;
-        return {
-          kind: 'lesson',
-          id: lesson.Topic_ID,
-          title: lesson.Lesson_EN,
-          subtitle: `${lesson.Unit} · ${lesson.Lesson_NE}`,
-          paper: lesson.Paper,
-        };
-      }
-      if (kind === 'collection') {
-        const col = db.collectionById.get(id);
-        if (!col) return null;
-        return {
-          kind: 'collection',
-          id: col.Topic_ID,
-          title: col.title,
-          subtitle: col.Unit,
-          paper: col.Paper,
-        };
-      }
-      const topic = db.syllabusById.get(id);
-      if (!topic) return null;
-      return {
-        kind: 'syllabus',
-        id: topic.ID,
-        title: topic.hasEnglishTranslation ? topic.English_Translation : topic.Topic,
-        subtitle: `${topic.Paper} · ${topic.Topic}`,
-        paper: topic.Paper,
-      };
-    },
-    [db]
-  );
-
-  const getItemLink = useCallback(
-    (kind: 'lesson' | 'syllabus' | 'collection', id: string): string => {
-      if (kind === 'syllabus') {
-        return `/learn/syllabus/${encodeURIComponent(id)}`;
-      }
-      return `/learn/${encodeURIComponent(id)}`;
-    },
-    []
-  );
-
   const resetAllProgressAndData = useCallback(() => {
     setState(DEFAULT_PERSISTED_STATE);
   }, []);
@@ -429,39 +517,76 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({
   const openSearch = useCallback(() => setIsSearchOpen(true), []);
   const closeSearch = useCallback(() => setIsSearchOpen(false), []);
 
-  const value: LearningContextValue = {
-    db,
-    loading,
-    error,
-    state,
-    completedLessonSet,
-    completedTopicSet,
-    watchedVideoSet,
-    bookmarkMap,
-    overallProgress,
-    paper1Progress,
-    isSearchOpen,
-    openSearch,
-    closeSearch,
-    toggleLessonComplete,
-    setLessonComplete,
-    toggleSyllabusTopicComplete,
-    setTopicLessonsComplete,
-    toggleVideoWatched,
-    markVideoWatched,
-    toggleBookmark,
-    isBookmarked,
-    recordRecentView,
-    addTask,
-    updateTask,
-    toggleTaskComplete,
-    deleteTask,
-    updatePreferences,
-    resolveItemRef,
-    getItemLink,
-    resetAllProgressAndData,
-    importPersistedData,
-  };
+  const value = useMemo<LearningContextValue>(
+    () => ({
+      db,
+      loading,
+      error,
+      state,
+      completedLessonSet,
+      completedTopicSet,
+      watchedVideoSet,
+      bookmarkMap,
+      overallProgress,
+      paper1Progress,
+      continueTarget,
+      isSearchOpen,
+      openSearch,
+      closeSearch,
+      toggleLessonComplete,
+      setLessonComplete,
+      toggleSyllabusTopicComplete,
+      setTopicLessonsComplete,
+      toggleVideoWatched,
+      markVideoWatched,
+      toggleBookmark,
+      isBookmarked,
+      recordRecentView,
+      addTask,
+      updateTask,
+      toggleTaskComplete,
+      deleteTask,
+      updatePreferences,
+      resolveItemRef,
+      getItemLink,
+      resetAllProgressAndData,
+      importPersistedData,
+    }),
+    [
+      db,
+      loading,
+      error,
+      state,
+      completedLessonSet,
+      completedTopicSet,
+      watchedVideoSet,
+      bookmarkMap,
+      overallProgress,
+      paper1Progress,
+      continueTarget,
+      isSearchOpen,
+      openSearch,
+      closeSearch,
+      toggleLessonComplete,
+      setLessonComplete,
+      toggleSyllabusTopicComplete,
+      setTopicLessonsComplete,
+      toggleVideoWatched,
+      markVideoWatched,
+      toggleBookmark,
+      isBookmarked,
+      recordRecentView,
+      addTask,
+      updateTask,
+      toggleTaskComplete,
+      deleteTask,
+      updatePreferences,
+      resolveItemRef,
+      getItemLink,
+      resetAllProgressAndData,
+      importPersistedData,
+    ]
+  );
 
   return <LearningContext.Provider value={value}>{children}</LearningContext.Provider>;
 };

@@ -7,28 +7,22 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   ExternalLink,
-  Eye,
-  Info,
   ListPlus,
   PlayCircle,
-  Tv,
 } from 'lucide-react';
 import { useLearning } from '../context/LearningContext';
-import { formatViewCount } from '../data/youtube';
 import type {
   NormalizedLesson,
   NormalizedSyllabusTopic,
   NormalizedVideo,
   StudyCollection,
 } from '../types/database';
-import { Badge, getOutdatedTone, getPriorityTone, getQualityTone } from '../components/Badge';
 import { YouTubePlayer } from '../components/YouTubePlayer';
 import { QuickTaskModal } from '../components/QuickTaskModal';
-import { ProgressBar } from '../components/ProgressBar';
-import { getTopicProgress } from '../utils/progress';
+import { formatViewCount } from '../data/youtube';
+
+type PanelTab = 'videos' | 'lessons' | 'details';
 
 export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
   mode = 'lesson',
@@ -48,14 +42,12 @@ export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
     toggleLessonComplete,
     toggleSyllabusTopicComplete,
     setTopicLessonsComplete,
-    toggleVideoWatched,
-    markVideoWatched,
     toggleBookmark,
     isBookmarked,
     recordRecentView,
   } = useLearning();
 
-  const [showQueries, setShowQueries] = useState(false);
+  const [activeTab, setActiveTab] = useState<PanelTab>('videos');
   const [taskModalOpen, setTaskModalOpen] = useState(false);
 
   const lesson: NormalizedLesson | null = useMemo(() => {
@@ -93,7 +85,6 @@ export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
     return videoList[0];
   }, [videoList, requestedVideoId, lesson]);
 
-  // Record recently viewed
   useEffect(() => {
     if (!db) return;
     if (lesson) {
@@ -105,9 +96,9 @@ export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
     }
   }, [db, lesson, collection, syllabusTopic, mode, activeVideo?.Video_ID, recordRecentView]);
 
-  // Reset expandable query box on route change
   useEffect(() => {
-    setShowQueries(false);
+    setActiveTab('videos');
+    window.scrollTo({ top: 0 });
   }, [itemId]);
 
   const selectVideo = (v: NormalizedVideo) => {
@@ -118,347 +109,215 @@ export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
 
   if (!db) return null;
 
-  // Missing item guard
   if (!lesson && !collection && !syllabusTopic) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
-        <h1 className="text-xl font-semibold text-slate-900">Item not found</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          No syllabus topic or lesson with ID "{itemId}" exists in the database.
-        </p>
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
+        <h1 className="text-lg font-semibold text-slate-900">Lesson not found</h1>
         <Link
           to="/courses"
-          className="mt-5 inline-flex items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800"
+          className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-700 px-4 text-sm font-medium text-white hover:bg-blue-800"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Courses & Syllabus
+          Back to Courses
         </Link>
       </div>
     );
   }
 
   /* ============================================================================
-     SYLLABUS TOPIC DETAIL VIEW (Paper 1/2/3/Final Stage)
+     SYLLABUS TOPIC VIEW (Paper 2 / Paper 3 / Final Stage)
      ============================================================================ */
   if (mode === 'syllabus' && syllabusTopic) {
-    const sameTrackTopics = db.syllabusTopics.filter(
+    const sameTrack = db.syllabusTopics.filter(
       (t) => t.Paper === syllabusTopic.Paper && t.Group === syllabusTopic.Group
     );
-    const trackIdx = sameTrackTopics.findIndex((t) => t.ID === syllabusTopic.ID);
-    const prevTopic = trackIdx > 0 ? sameTrackTopics[trackIdx - 1] : null;
+    const idx = sameTrack.findIndex((t) => t.ID === syllabusTopic.ID);
+    const prevTopic = idx > 0 ? sameTrack[idx - 1] : null;
     const nextTopic =
-      trackIdx >= 0 && trackIdx < sameTrackTopics.length - 1
-        ? sameTrackTopics[trackIdx + 1]
-        : null;
+      idx >= 0 && idx < sameTrack.length - 1 ? sameTrack[idx + 1] : null;
 
     const hasLessons = syllabusTopic.lessons.length > 0;
-    const prog = getTopicProgress(syllabusTopic, completedLessonSet, completedTopicSet);
-    const isComplete = prog.total > 0 && prog.completed === prog.total;
+    const isComplete = hasLessons
+      ? syllabusTopic.lessons.every((l) => completedLessonSet.has(l.Topic_ID))
+      : completedTopicSet.has(syllabusTopic.ID);
     const bookmarked = isBookmarked(syllabusTopic.ID, 'syllabus');
 
     return (
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-        {/* Breadcrumb */}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <Link to="/courses" className="hover:text-blue-700 hover:underline">
-            Courses & Syllabus
-          </Link>
-          <span>/</span>
-          <Link
-            to={`/courses?paper=${encodeURIComponent(syllabusTopic.Paper)}${
-              syllabusTopic.Paper === 'Paper 3'
-                ? `&group=${encodeURIComponent(syllabusTopic.Group)}`
-                : ''
-            }`}
-            className="hover:text-blue-700 hover:underline"
-          >
-            {syllabusTopic.Paper}
-          </Link>
-          <span>/</span>
-          <span className="truncate font-medium text-slate-700">
-            {syllabusTopic.Chapter}
-          </span>
-        </div>
+      <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6 lg:py-8">
+        <Link
+          to={`/courses?paper=${encodeURIComponent(syllabusTopic.Paper)}${
+            syllabusTopic.Paper === 'Paper 3'
+              ? `&group=${encodeURIComponent(syllabusTopic.Group)}`
+              : ''
+          }`}
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          {syllabusTopic.Paper}
+        </Link>
 
-        {/* Main Header Card */}
-        <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs font-medium text-slate-500">
-                  {syllabusTopic.ID}
-                </span>
-                {syllabusTopic.Official_No && (
-                  <Badge tone="neutral">Official #{syllabusTopic.Official_No}</Badge>
-                )}
-                {syllabusTopic.Priority && syllabusTopic.Priority !== 'N/A' && (
-                  <Badge tone={getPriorityTone(syllabusTopic.Priority)}>
-                    {syllabusTopic.Priority}
-                  </Badge>
-                )}
-              </div>
-              <h1 className="text-xl font-bold leading-snug text-slate-900 sm:text-2xl">
-                {syllabusTopic.Topic}
-              </h1>
-              {syllabusTopic.Subtopic && (
-                <p className="text-sm font-medium text-slate-700">
-                  Subtopic: {syllabusTopic.Subtopic}
-                </p>
-              )}
-              {syllabusTopic.hasEnglishTranslation && (
-                <p className="text-sm text-slate-600">
-                  {syllabusTopic.English_Translation}
-                  {syllabusTopic.English_Source && (
-                    <span className="ml-2 text-xs text-slate-400">
-                      ({syllabusTopic.English_Source})
-                    </span>
-                  )}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => toggleBookmark(syllabusTopic.ID, 'syllabus')}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium ${
-                  bookmarked
-                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Bookmark className={`h-3.5 w-3.5 ${bookmarked ? 'fill-current' : ''}`} />
-                {bookmarked ? 'Bookmarked' : 'Bookmark'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTaskModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <ListPlus className="h-3.5 w-3.5" />
-                Add Task
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasLessons) {
-                    setTopicLessonsComplete(
-                      syllabusTopic.lessons.map((l) => l.Topic_ID),
-                      !isComplete
-                    );
-                  } else {
-                    toggleSyllabusTopicComplete(syllabusTopic.ID);
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold transition-colors ${
-                  isComplete
-                    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                    : 'bg-blue-700 text-white hover:bg-blue-800'
-                }`}
-              >
-                <Check className="h-3.5 w-3.5" />
-                {isComplete ? 'Completed' : 'Mark Completed'}
-              </button>
-            </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+          <div className="space-y-1.5">
+            <div className="text-xs text-slate-500">{syllabusTopic.Chapter}</div>
+            <h1 className="text-lg font-bold leading-snug text-slate-900 sm:text-xl">
+              {syllabusTopic.Topic}
+            </h1>
+            {syllabusTopic.Subtopic && (
+              <p className="text-sm font-medium text-slate-700">
+                {syllabusTopic.Subtopic}
+              </p>
+            )}
+            {syllabusTopic.hasEnglishTranslation && (
+              <p className="text-sm text-slate-600">
+                {syllabusTopic.English_Translation}
+              </p>
+            )}
           </div>
 
-          <ProgressBar
-            completed={prog.completed}
-            total={prog.total}
-            showLabel
-            size="sm"
-          />
+          {/* Primary Actions */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (hasLessons) {
+                  setTopicLessonsComplete(
+                    syllabusTopic.lessons.map((l) => l.Topic_ID),
+                    !isComplete
+                  );
+                } else {
+                  toggleSyllabusTopicComplete(syllabusTopic.ID);
+                }
+              }}
+              className={`flex min-h-[46px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
+                isComplete
+                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-blue-700 text-white hover:bg-blue-800'
+              }`}
+            >
+              <Check className="h-4 w-4" />
+              {isComplete ? 'Completed' : 'Mark Complete'}
+            </button>
 
-          <dl className="grid gap-3 border-t border-slate-100 pt-4 text-xs sm:grid-cols-2">
-            <div>
-              <dt className="text-slate-500">Paper & Service Group</dt>
-              <dd className="mt-0.5 font-medium text-slate-900">
-                {syllabusTopic.Paper} · {syllabusTopic.Group}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Subject & Section</dt>
-              <dd className="mt-0.5 font-medium text-slate-900">
-                {syllabusTopic.Subject} · {syllabusTopic.Section}
-              </dd>
-            </div>
-            {syllabusTopic.Official_Syllabus_Reference && (
-              <div>
-                <dt className="text-slate-500">Official Reference</dt>
-                <dd className="mt-0.5 font-medium text-slate-900">
-                  {syllabusTopic.Official_Syllabus_Reference}
-                </dd>
-              </div>
+            {nextTopic ? (
+              <Link
+                to={`/learn/syllabus/${encodeURIComponent(nextTopic.ID)}`}
+                className="flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50"
+              >
+                Next Topic
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            ) : (
+              <Link
+                to="/courses"
+                className="flex min-h-[46px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Back to Courses
+              </Link>
             )}
+          </div>
+
+          {/* Secondary Actions */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            {prevTopic && (
+              <Link
+                to={`/learn/syllabus/${encodeURIComponent(prevTopic.ID)}`}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Previous
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={() => toggleBookmark(syllabusTopic.ID, 'syllabus')}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${
+                bookmarked
+                  ? 'border-amber-300 bg-amber-50 text-amber-800'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${bookmarked ? 'fill-current' : ''}`} />
+              {bookmarked ? 'Saved' : 'Save'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTaskModalOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <ListPlus className="h-3.5 w-3.5" />
+              Add Task
+            </button>
+          </div>
+
+          {/* Relevant Official Details */}
+          <div className="space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
             {syllabusTopic.Marks_Weightage && (
               <div>
-                <dt className="text-slate-500">Marks / Weightage</dt>
-                <dd className="mt-0.5 font-medium text-slate-900">
-                  {syllabusTopic.Marks_Weightage}
-                </dd>
+                <span className="font-medium text-slate-800">Marks: </span>
+                {syllabusTopic.Marks_Weightage}
               </div>
             )}
-          </dl>
-
-          {syllabusTopic.keywordAtoms.length > 0 && (
-            <div className="border-t border-slate-100 pt-4">
-              <div className="mb-2 text-xs font-medium text-slate-500">
-                Official Syllabus Keywords
+            {syllabusTopic.Official_Syllabus_Reference && (
+              <div>
+                <span className="font-medium text-slate-800">Source: </span>
+                {syllabusTopic.Official_Syllabus_Reference}
               </div>
-              <div className="flex flex-wrap gap-1.5">
+            )}
+            {syllabusTopic.keywordAtoms.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
                 {syllabusTopic.keywordAtoms.map((kw) => (
                   <span
                     key={kw}
-                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-800"
+                    className="rounded bg-slate-100 px-2 py-0.5 text-slate-700"
                   >
                     {kw}
                   </span>
                 ))}
               </div>
-            </div>
-          )}
-
-          {syllabusTopic.verificationNote && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <span>{syllabusTopic.verificationNote}</span>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
-        {/* Mapped Video Lessons (Paper 1) OR Pending Video Notice (Paper 2/3/Final Stage) */}
         {hasLessons ? (
-          <section className="space-y-3">
-            <h2 className="text-base font-semibold text-slate-900">
-              Mapped Video Lessons ({syllabusTopic.lessons.length})
-            </h2>
-            <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white">
-              {syllabusTopic.lessons.map((l) => {
-                const done = completedLessonSet.has(l.Topic_ID);
-                return (
-                  <div
-                    key={l.Topic_ID}
-                    className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        onClick={() => toggleLessonComplete(l.Topic_ID)}
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
-                          done
-                            ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-slate-300 bg-white text-transparent hover:border-slate-400'
-                        }`}
-                      >
-                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                      </button>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs text-slate-500">
-                            {l.Topic_ID}
-                          </span>
-                          <Badge tone={l.Status === 'Covered' ? 'green' : 'amber'}>
-                            {l.Status}
-                          </Badge>
-                          <Badge tone={getQualityTone(l.Quality)}>{l.Quality}</Badge>
-                        </div>
-                        <div className="mt-1 text-sm font-semibold text-slate-900">
-                          {l.Lesson_EN} ·{' '}
-                          <span className="font-normal text-slate-600">
-                            {l.Lesson_NE}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-xs text-slate-500">
-                          {l.Primary_Channel} · {l.Primary_Duration} · {l.videos.length}{' '}
-                          video{l.videos.length === 1 ? '' : 's'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <Link
-                      to={`/learn/${encodeURIComponent(l.Topic_ID)}`}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                    >
-                      <PlayCircle className="h-4 w-4" />
-                      Watch Lesson
-                    </Link>
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {syllabusTopic.lessons.map((l) => (
+              <Link
+                key={l.Topic_ID}
+                to={`/learn/${encodeURIComponent(l.Topic_ID)}`}
+                className="flex min-h-[58px] items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-slate-900">
+                    {l.Lesson_EN}
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                  <div className="truncate text-xs text-slate-500">
+                    {l.Lesson_NE} · {l.Primary_Duration}
+                  </div>
+                </div>
+                <PlayCircle className="h-5 w-5 shrink-0 text-blue-700" />
+              </Link>
+            ))}
+          </div>
         ) : (
-          <div className="rounded-lg border border-slate-200 bg-white p-5 text-xs text-slate-600">
-            <div className="flex items-start gap-2.5">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-              <div className="space-y-1.5">
-                <p className="font-semibold text-slate-800">
-                  No video lectures mapped yet for {syllabusTopic.Paper}
-                </p>
-                <p>
-                  The source dataset currently maps YouTube lectures for Paper 1 (GK & GMAT), while{' '}
-                  {db.pendingStages.join(' and ')} are listed as pending stages. You can still track your completion status, bookmark this topic, and create study tasks against it.
-                </p>
-                <a
-                  href={
-                    syllabusTopic.Paper === 'Final Stage (Computer Skill Test)'
-                      ? db.officialSources.exam_scheme_paper1_computer_test_pdf
-                      : db.officialSources.paper2_paper3_all_groups_pdf
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
-                >
-                  Open Official PSC Syllabus PDF
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-xs text-slate-600">
+            <span>Video lectures for {syllabusTopic.Paper} are not mapped yet.</span>
+            <a
+              href={
+                syllabusTopic.Paper === 'Final Stage (Computer Skill Test)'
+                  ? db.officialSources.exam_scheme_paper1_computer_test_pdf
+                  : db.officialSources.paper2_paper3_all_groups_pdf
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 font-medium text-blue-700 hover:underline"
+            >
+              PSC PDF
+              <ExternalLink className="h-3 w-3" />
+            </a>
           </div>
         )}
-
-        {/* Prev / Next Topic Navigation */}
-        <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-5">
-          {prevTopic ? (
-            <Link
-              to={`/learn/syllabus/${encodeURIComponent(prevTopic.ID)}`}
-              className="flex max-w-[48%] items-center gap-2 rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-xs hover:bg-slate-50"
-            >
-              <ArrowLeft className="h-4 w-4 shrink-0 text-slate-400" />
-              <div className="min-w-0">
-                <div className="text-[11px] text-slate-400">Previous Topic</div>
-                <div className="truncate font-medium text-slate-800">
-                  {prevTopic.hasEnglishTranslation
-                    ? prevTopic.English_Translation
-                    : prevTopic.Topic}
-                </div>
-              </div>
-            </Link>
-          ) : (
-            <div />
-          )}
-
-          {nextTopic ? (
-            <Link
-              to={`/learn/syllabus/${encodeURIComponent(nextTopic.ID)}`}
-              className="flex max-w-[48%] items-center gap-2 rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-right text-xs hover:bg-slate-50"
-            >
-              <div className="min-w-0">
-                <div className="text-[11px] text-slate-400">Next Topic</div>
-                <div className="truncate font-medium text-slate-800">
-                  {nextTopic.hasEnglishTranslation
-                    ? nextTopic.English_Translation
-                    : nextTopic.Topic}
-                </div>
-              </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
-            </Link>
-          ) : (
-            <div />
-          )}
-        </div>
 
         {taskModalOpen && (
           <QuickTaskModal
@@ -477,14 +336,13 @@ export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
   }
 
   /* ============================================================================
-     VIDEO LESSON / COLLECTION WORKSPACE
+     VIDEO LESSON / COLLECTION VIEW (Video-First, Mobile-First)
      ============================================================================ */
   const currentKind: 'lesson' | 'collection' = lesson ? 'lesson' : 'collection';
   const currentId = lesson ? lesson.Topic_ID : collection!.Topic_ID;
   const bookmarked = isBookmarked(currentId, currentKind);
   const lessonCompleted = lesson ? completedLessonSet.has(lesson.Topic_ID) : false;
 
-  // Previous / Next Lesson order
   const prevLesson =
     lesson && lesson.orderIndex > 0 ? db.lessons[lesson.orderIndex - 1] : null;
   const nextLesson =
@@ -492,580 +350,325 @@ export const LearnPage: React.FC<{ mode?: 'lesson' | 'syllabus' }> = ({
       ? db.lessons[lesson.orderIndex + 1]
       : null;
 
-  // Sibling lessons under same Parent_Topic_ID or same Unit
-  const siblingTopicLessons =
-    lesson && syllabusTopic
-      ? syllabusTopic.lessons.filter((l) => l.Topic_ID !== lesson.Topic_ID)
-      : [];
-  const unitLessons = lesson
-    ? (db.lessonsByUnit.get(lesson.Unit) || []).filter(
-        (l) => l.Topic_ID !== lesson.Topic_ID
-      )
-    : [];
+  const unitLessons = lesson ? db.lessonsByUnit.get(lesson.Unit) || [] : [];
 
-  return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-      {/* Top Breadcrumb + Prev/Next */}
-      <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <Link to="/courses?paper=Paper%201" className="hover:text-blue-700 hover:underline">
-            Paper 1
+  const renderVideoList = () => (
+    <div className="divide-y divide-slate-100">
+      {videoList.map((v, i) => {
+        const isActive = activeVideo?.key === v.key;
+        const watched = watchedVideoSet.has(v.key);
+        const thumb = v.youtubeId
+          ? `https://i.ytimg.com/vi/${v.youtubeId}/mqdefault.jpg`
+          : null;
+
+        return (
+          <button
+            key={v.key}
+            type="button"
+            onClick={() => selectVideo(v)}
+            className={`flex w-full items-start gap-3 p-3 text-left transition-colors ${
+              isActive ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+            }`}
+          >
+            <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md bg-slate-900">
+              {thumb ? (
+                <img
+                  src={thumb}
+                  alt=""
+                  loading="lazy"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center">
+                  <PlayCircle className="h-5 w-5 text-slate-400" />
+                </div>
+              )}
+              <span className="absolute right-1 bottom-1 rounded bg-slate-950/85 px-1 py-0.5 font-mono text-[10px] text-white">
+                {v.Duration}
+              </span>
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center justify-between gap-1 text-[11px]">
+                <span
+                  className={`font-semibold ${
+                    isActive ? 'text-blue-700' : 'text-slate-500'
+                  }`}
+                >
+                  {i === 0 && v.Priority === 'Primary'
+                    ? 'Recommended'
+                    : `${v.Priority} · ${v.Coverage}`}
+                </span>
+                {watched && (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                )}
+              </div>
+              <div className="line-clamp-2 text-xs font-medium leading-snug text-slate-900">
+                {v.Video_Title}
+              </div>
+              <div className="truncate text-[11px] text-slate-500">
+                {v.Channel} · {v.Published}
+              </div>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const renderUnitLessons = () => (
+    <div className="divide-y divide-slate-100">
+      {unitLessons.map((u) => {
+        const isCurrent = u.Topic_ID === lesson?.Topic_ID;
+        const done = completedLessonSet.has(u.Topic_ID);
+        return (
+          <Link
+            key={u.Topic_ID}
+            to={`/learn/${encodeURIComponent(u.Topic_ID)}`}
+            className={`flex min-h-[50px] items-center justify-between gap-2.5 px-4 py-2.5 text-sm transition-colors ${
+              isCurrent
+                ? 'bg-blue-50 font-semibold text-blue-900'
+                : 'text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="truncate">{u.Lesson_EN}</div>
+              <div className="truncate text-xs font-normal text-slate-500">
+                {u.Lesson_NE} · {u.Primary_Duration}
+              </div>
+            </div>
+            {done ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : isCurrent ? (
+              <PlayCircle className="h-4 w-4 shrink-0 text-blue-700" />
+            ) : null}
           </Link>
-          <span>/</span>
-          <span>{lesson ? lesson.Unit : collection!.Unit}</span>
-          <span>/</span>
-          <span className="font-mono text-slate-700">{currentId}</span>
-        </div>
+        );
+      })}
+    </div>
+  );
 
-        <div className="flex items-center gap-2">
-          {lesson ? (
-            <>
-              <Link
-                to={
-                  prevLesson
-                    ? `/learn/${encodeURIComponent(prevLesson.Topic_ID)}`
-                    : '#'
-                }
-                aria-disabled={!prevLesson}
-                className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-medium ${
-                  prevLesson
-                    ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    : 'pointer-events-none border-slate-200 bg-slate-100 text-slate-400'
-                }`}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Prev Lesson
-              </Link>
-              <Link
-                to={
-                  nextLesson
-                    ? `/learn/${encodeURIComponent(nextLesson.Topic_ID)}`
-                    : '#'
-                }
-                aria-disabled={!nextLesson}
-                className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-medium ${
-                  nextLesson
-                    ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    : 'pointer-events-none border-slate-200 bg-slate-100 text-slate-400'
-                }`}
-              >
-                Next Lesson
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </>
-          ) : (
-            db.collections.map((col) => (
-              <Link
-                key={col.Topic_ID}
-                to={`/learn/${encodeURIComponent(col.Topic_ID)}`}
-                className={`rounded border px-2.5 py-1.5 text-xs font-medium ${
-                  col.Topic_ID === currentId
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {col.Topic_ID}
-              </Link>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Lesson / Collection Title & Action Bar */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {lesson ? (
-              <>
-                <Badge tone={lesson.Status === 'Covered' ? 'green' : 'amber'}>
-                  {lesson.Status}
-                </Badge>
-                <Badge tone={getQualityTone(lesson.Quality)}>
-                  Quality: {lesson.Quality}
-                </Badge>
-                {lesson.Flags && <Badge tone="neutral">{lesson.Flags}</Badge>}
-              </>
-            ) : (
-              <Badge tone="blue">{collection!.videos.length} PYQ & Practice Videos</Badge>
-            )}
+  const renderDetails = () => (
+    <div className="space-y-4 p-4 text-xs text-slate-600">
+      {activeVideo && (
+        <div className="space-y-2">
+          <div className="font-semibold text-slate-900">
+            {activeVideo.Video_Title}
           </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-500">
+            <span>Channel: {activeVideo.Channel}</span>
+            {activeVideo.hasExplicitTeacher && (
+              <span>Teacher: {activeVideo.Teacher}</span>
+            )}
+            <span>Duration: {activeVideo.Duration}</span>
+            <span>Published: {activeVideo.Published}</span>
+            <span>Views: {formatViewCount(activeVideo.Views)}</span>
+          </div>
+          {(activeVideo.Outdated_Flag === 'OUTDATED' ||
+            activeVideo.Outdated_Flag === 'CHECK') &&
+            state.preferences.showOutdatedWarnings && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>
+                  Published {activeVideo.Published} ({activeVideo.Outdated_Flag}).
+                  Double-check recent facts or figures.
+                </span>
+              </div>
+            )}
+          {activeVideo.Notes && <p>{activeVideo.Notes}</p>}
+        </div>
+      )}
 
-          <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-            {lesson ? lesson.Lesson_EN : collection!.title}
-          </h1>
-          <p className="text-sm text-slate-600">
-            {lesson ? lesson.Lesson_NE : collection!.subtitle}
+      {lesson?.gapInfo && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900 space-y-1">
+          <div className="font-semibold">Study Note</div>
+          <p>{lesson.gapInfo.Suggested_next_step}</p>
+        </div>
+      )}
+
+      {syllabusTopic && (
+        <div className="space-y-1 border-t border-slate-100 pt-3">
+          <div className="font-semibold text-slate-800">Official Syllabus</div>
+          <p className="text-slate-700">{syllabusTopic.Topic}</p>
+          {syllabusTopic.hasEnglishTranslation && (
+            <p className="text-slate-500">{syllabusTopic.English_Translation}</p>
+          )}
+          <p className="text-[11px] text-slate-400">
+            {syllabusTopic.Official_Syllabus_Reference}
           </p>
         </div>
+      )}
+    </div>
+  );
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 lg:py-6">
+      {/* Compact Top Back Bar */}
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Link
+          to="/courses?paper=Paper%201"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span className="truncate">
+            {lesson ? lesson.Unit : collection!.Unit}
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => toggleBookmark(currentId, currentKind)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium ${
+            aria-label={bookmarked ? 'Remove bookmark' : 'Save lesson'}
+            className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
               bookmarked
-                ? 'border-amber-300 bg-amber-50 text-amber-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-amber-300 bg-amber-50 text-amber-700'
+                : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
             }`}
           >
-            <Bookmark className={`h-3.5 w-3.5 ${bookmarked ? 'fill-current' : ''}`} />
-            {bookmarked ? 'Bookmarked' : 'Bookmark'}
+            <Bookmark className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} />
           </button>
 
           <button
             type="button"
             onClick={() => setTaskModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            aria-label="Add to study planner"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
           >
-            <ListPlus className="h-3.5 w-3.5" />
-            Add Task
+            <ListPlus className="h-4 w-4" />
           </button>
-
-          {lesson && (
-            <button
-              type="button"
-              onClick={() => toggleLessonComplete(lesson.Topic_ID)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold transition-colors ${
-                lessonCompleted
-                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                  : 'bg-blue-700 text-white hover:bg-blue-800'
-              }`}
-            >
-              <Check className="h-3.5 w-3.5" />
-              {lessonCompleted ? 'Lesson Completed' : 'Mark Completed'}
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Main 12-Col Video Studio Grid */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Player + Metadata (8 cols) */}
-        <div className="space-y-5 lg:col-span-8">
+      {/* Main Layout: 1-col on mobile, clean 12-col on desktop */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-8">
+          {/* Edge-to-edge on mobile, framed on sm+ */}
           {activeVideo ? (
-            <>
+            <div className="-mx-4 sm:mx-0">
               <YouTubePlayer video={activeVideo} />
-
-              {/* Active Video Metadata Card */}
-              <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        tone={
-                          activeVideo.Priority === 'Primary'
-                            ? 'blue'
-                            : activeVideo.Priority === 'Optional'
-                            ? 'amber'
-                            : 'neutral'
-                        }
-                      >
-                        {activeVideo.Priority}
-                      </Badge>
-                      <Badge tone="neutral">{activeVideo.Coverage}</Badge>
-                      <Badge
-                        tone={
-                          activeVideo.Verification_Status === 'VERIFIED'
-                            ? 'green'
-                            : 'amber'
-                        }
-                      >
-                        {activeVideo.Verification_Status}
-                        {activeVideo.isCaptionVerified ? ' (Caption-checked)' : ''}
-                      </Badge>
-                      {(activeVideo.Outdated_Flag === 'OUTDATED' ||
-                        activeVideo.Outdated_Flag === 'CHECK') &&
-                        state.preferences.showOutdatedWarnings && (
-                          <Badge tone={getOutdatedTone(activeVideo.Outdated_Flag)}>
-                            {activeVideo.Outdated_Flag}
-                          </Badge>
-                        )}
-                      {activeVideo.isUnlisted && (
-                        <Badge tone="neutral">Unlisted YouTube Link</Badge>
-                      )}
-                    </div>
-
-                    <h2 className="text-base font-semibold leading-snug text-slate-900">
-                      {activeVideo.Video_Title}
-                    </h2>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleVideoWatched(activeVideo.key)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
-                      watchedVideoSet.has(activeVideo.key)
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {watchedVideoSet.has(activeVideo.key)
-                      ? 'Watched'
-                      : 'Mark Video Watched'}
-                  </button>
-                </div>
-
-                {/* Outdated / Syllabus Era Alert if relevant */}
-                {(activeVideo.Outdated_Flag === 'OUTDATED' ||
-                  activeVideo.Outdated_Flag === 'CHECK' ||
-                  activeVideo.Syllabus_Era.includes('pre-')) &&
-                  state.preferences.showOutdatedWarnings && (
-                    <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                      <div>
-                        <span className="font-semibold">
-                          Freshness / Era Note ({activeVideo.Outdated_Flag}):
-                        </span>{' '}
-                        Published {activeVideo.Published} ({activeVideo.Syllabus_Era}).
-                        Verify volatile facts, current affairs, or 2081 syllabus changes against newer material.
-                      </div>
-                    </div>
-                  )}
-
-                {/* Honest Metadata Grid */}
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-100 pt-4 text-xs sm:grid-cols-3">
-                  <div>
-                    <dt className="text-slate-500">Channel</dt>
-                    <dd className="mt-0.5 font-medium text-slate-900">
-                      {activeVideo.Channel_URL ? (
-                        <a
-                          href={activeVideo.Channel_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-blue-700 hover:underline"
-                        >
-                          <Tv className="h-3 w-3" />
-                          {activeVideo.Channel}
-                        </a>
-                      ) : (
-                        activeVideo.Channel
-                      )}
-                    </dd>
-                  </div>
-
-                  <div>
-                    <dt className="text-slate-500">Teacher</dt>
-                    <dd className="mt-0.5 font-medium text-slate-900">
-                      {activeVideo.hasExplicitTeacher
-                        ? activeVideo.Teacher
-                        : 'Not stated in title/desc'}
-                    </dd>
-                  </div>
-
-                  <div>
-                    <dt className="text-slate-500">Duration & Published</dt>
-                    <dd className="mt-0.5 font-mono text-slate-900">
-                      {activeVideo.Duration} · {activeVideo.Published}
-                    </dd>
-                  </div>
-
-                  <div>
-                    <dt className="text-slate-500">Views</dt>
-                    <dd className="mt-0.5 inline-flex items-center gap-1 font-mono text-slate-900">
-                      <Eye className="h-3 w-3 text-slate-400" />
-                      {formatViewCount(activeVideo.Views)}
-                    </dd>
-                  </div>
-
-                  <div>
-                    <dt className="text-slate-500">Language</dt>
-                    <dd className="mt-0.5 text-slate-900">{activeVideo.Language}</dd>
-                  </div>
-
-                  <div>
-                    <dt className="text-slate-500">Syllabus Era</dt>
-                    <dd className="mt-0.5 text-slate-900">{activeVideo.Syllabus_Era}</dd>
-                  </div>
-                </dl>
-
-                {(activeVideo.Verification_Method || activeVideo.Notes) && (
-                  <div className="space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-600">
-                    {activeVideo.Verification_Method && (
-                      <div>
-                        <span className="font-medium text-slate-700">
-                          Verification method:{' '}
-                        </span>
-                        {activeVideo.Verification_Method}
-                      </div>
-                    )}
-                    {activeVideo.Notes && (
-                      <div>
-                        <span className="font-medium text-slate-700">Notes: </span>
-                        {activeVideo.Notes}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
+            </div>
           ) : (
-            <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-600">
-              No playable videos are mapped for this lesson yet.
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              No video available for this lesson.
             </div>
           )}
 
-          {/* Weak / Partial Guidance (real JSON data only) */}
-          {lesson && (lesson.Status_Reason || lesson.gapInfo) && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-950 space-y-2">
-              <div className="flex items-center gap-2 font-semibold">
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
-                <span>
-                  Coverage Note ({lesson.Status} · {lesson.Quality})
-                </span>
-              </div>
-              {lesson.Status_Reason && <p>{lesson.Status_Reason}</p>}
-              {lesson.gapInfo?.Why && (
-                <p>
-                  <span className="font-semibold">Why limited: </span>
-                  {lesson.gapInfo.Why}
-                </p>
-              )}
-              {lesson.gapInfo?.Suggested_next_step && (
-                <p>
-                  <span className="font-semibold">Suggested study step: </span>
-                  {lesson.gapInfo.Suggested_next_step}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Parent Official Syllabus Topic Context */}
-          {lesson && syllabusTopic && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-500">
-                  Parent Official Syllabus Topic ({syllabusTopic.ID})
-                </span>
-                <Link
-                  to={`/learn/syllabus/${encodeURIComponent(syllabusTopic.ID)}`}
-                  className="text-xs font-medium text-blue-700 hover:underline"
-                >
-                  Open full syllabus topic →
-                </Link>
-              </div>
-              <div className="text-sm font-semibold text-slate-900">
-                {syllabusTopic.Topic}
-              </div>
-              {syllabusTopic.hasEnglishTranslation && (
-                <div className="text-xs text-slate-600">
-                  {syllabusTopic.English_Translation}
-                </div>
-              )}
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
-                <span>{syllabusTopic.Official_Syllabus_Reference}</span>
-                <span>{syllabusTopic.Marks_Weightage}</span>
-              </div>
-              {syllabusTopic.keywordAtoms.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-1">
-                  {syllabusTopic.keywordAtoms.map((kw) => (
-                    <span
-                      key={kw}
-                      className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
-                    >
-                      {kw}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {lesson.Search_Queries_Tried && (
-                <div className="border-t border-slate-100 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowQueries((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
-                  >
-                    {showQueries ? (
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    )}
-                    Search queries checked in dataset
-                  </button>
-                  {showQueries && (
-                    <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-slate-500">
-                      {lesson.Search_Queries_Tried}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Right Sidebar: Video Switcher + Related Lessons (4 cols) */}
-        <aside className="space-y-5 lg:col-span-4">
-          {/* Available Videos for this Lesson / Collection */}
-          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  {lesson ? 'Available Lectures & Practice' : 'Collection Videos'} (
-                  {videoList.length})
-                </h2>
-                {activeVideo && (
-                  <button
-                    type="button"
-                    onClick={() => markVideoWatched(activeVideo.key)}
-                    className="text-[11px] font-medium text-blue-700 hover:underline"
-                  >
-                    {watchedVideoSet.has(activeVideo.key) ? 'Watched ✓' : 'Mark current'}
-                  </button>
-                )}
-              </div>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Switch between primary, alternative, or practice/PYQ recordings
+          {/* Lesson Title + Primary Actions */}
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-lg font-bold leading-snug text-slate-900 sm:text-xl">
+                {lesson ? lesson.Lesson_EN : collection!.title}
+              </h1>
+              <p className="mt-0.5 text-sm text-slate-500">
+                {lesson ? lesson.Lesson_NE : collection!.subtitle}
               </p>
             </div>
 
-            <div className="max-h-[540px] divide-y divide-slate-100 overflow-y-auto">
-              {videoList.map((v, idx) => {
-                const isActive = activeVideo?.key === v.key;
-                const isWatched = watchedVideoSet.has(v.key);
-                const thumbUrl = v.youtubeId
-                  ? `https://i.ytimg.com/vi/${v.youtubeId}/mqdefault.jpg`
-                  : null;
-
-                return (
-                  <button
-                    key={v.key}
-                    type="button"
-                    onClick={() => selectVideo(v)}
-                    className={`flex w-full items-start gap-3 p-3 text-left transition-colors ${
-                      isActive ? 'bg-blue-50/80' : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-900">
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt=""
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center">
-                          <PlayCircle className="h-5 w-5 text-slate-400" />
-                        </div>
-                      )}
-                      <span className="absolute right-1 bottom-1 rounded bg-slate-950/85 px-1 py-0.5 font-mono text-[10px] text-white">
-                        {v.Duration}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span
-                          className={`text-[10px] font-semibold uppercase tracking-wide ${
-                            v.Priority === 'Primary'
-                              ? 'text-blue-700'
-                              : v.Priority === 'Optional'
-                              ? 'text-amber-700'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          {idx + 1}. {v.Priority} · {v.Coverage}
-                        </span>
-                        {isWatched && (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                        )}
-                      </div>
-
-                      <div
-                        className={`text-xs font-medium leading-snug line-clamp-2 ${
-                          isActive ? 'text-blue-950' : 'text-slate-900'
-                        }`}
-                      >
-                        {v.Video_Title}
-                      </div>
-
-                      <div className="truncate text-[11px] text-slate-500">
-                        {v.Channel} · {v.Published}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Sibling Lessons in same Syllabus Topic */}
-          {siblingTopicLessons.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">
-                Other Lessons in {syllabusTopic?.Official_No} ({siblingTopicLessons.length})
-              </div>
-              <div className="divide-y divide-slate-100">
-                {siblingTopicLessons.map((sib) => {
-                  const sibDone = completedLessonSet.has(sib.Topic_ID);
-                  return (
-                    <Link
-                      key={sib.Topic_ID}
-                      to={`/learn/${encodeURIComponent(sib.Topic_ID)}`}
-                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs hover:bg-slate-50"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium text-slate-900">
-                          {sib.Lesson_EN}
-                        </div>
-                        <div className="truncate text-[11px] text-slate-500">
-                          {sib.Lesson_NE} · {sib.Primary_Duration}
-                        </div>
-                      </div>
-                      {sibDone ? (
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                      ) : (
-                        <PlayCircle className="h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Other Lessons in Same Unit + PYQ Link */}
-          {lesson && (
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-800">
-                Unit Navigation ({lesson.Unit})
-              </div>
-              <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
-                {unitLessons.map((u) => {
-                  const uDone = completedLessonSet.has(u.Topic_ID);
-                  return (
-                    <Link
-                      key={u.Topic_ID}
-                      to={`/learn/${encodeURIComponent(u.Topic_ID)}`}
-                      className="flex items-center justify-between gap-2 px-4 py-2 text-xs hover:bg-slate-50"
-                    >
-                      <span className="truncate text-slate-800">{u.Lesson_EN}</span>
-                      {uDone && (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-              <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5">
-                <Link
-                  to={
-                    lesson.Unit.startsWith('GMAT')
-                      ? '/learn/P1-GMAT-ALL'
-                      : '/learn/P1-GK-ALL'
-                  }
-                  className="text-xs font-medium text-blue-700 hover:underline"
+            {/* Obvious Primary Actions: Mark Complete + Next Lesson */}
+            {lesson && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => toggleLessonComplete(lesson.Topic_ID)}
+                  className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
+                    lessonCompleted
+                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                      : 'bg-blue-700 text-white hover:bg-blue-800 active:bg-blue-900'
+                  }`}
                 >
-                  Open{' '}
-                  {lesson.Unit.startsWith('GMAT')
-                    ? 'Paper 1 GMAT/IQ PYQs & Boosters'
-                    : 'Paper 1 GK PYQs & Orientation'}{' '}
-                  →
+                  <Check className="h-4 w-4 stroke-[2.5]" />
+                  {lessonCompleted ? 'Completed' : 'Mark Complete'}
+                </button>
+
+                {nextLesson ? (
+                  <Link
+                    to={`/learn/${encodeURIComponent(nextLesson.Topic_ID)}`}
+                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 active:bg-slate-100"
+                  >
+                    Next Lesson
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/courses?paper=Paper%201"
+                    className="flex min-h-[48px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                  >
+                    All Lessons
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {/* Quiet Previous Lesson Link */}
+            {prevLesson && (
+              <div>
+                <Link
+                  to={`/learn/${encodeURIComponent(prevLesson.Topic_ID)}`}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Previous: {prevLesson.Lesson_EN}
                 </Link>
               </div>
+            )}
+          </div>
+
+          {/* Desktop Details Card (cleanly under player) */}
+          <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white lg:block">
+            {renderDetails()}
+          </div>
+        </div>
+
+        {/* Companion Panel (Tabs on mobile & desktop so nothing overwhelms) */}
+        <aside className="lg:col-span-4">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 lg:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('videos')}
+                className={`min-h-[44px] px-3 text-xs font-semibold transition-colors ${
+                  activeTab === 'videos'
+                    ? 'border-b-2 border-blue-700 bg-white text-blue-700'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Videos ({videoList.length})
+              </button>
+
+              {lesson && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('lessons')}
+                  className={`min-h-[44px] px-3 text-xs font-semibold transition-colors ${
+                    activeTab === 'lessons'
+                      ? 'border-b-2 border-blue-700 bg-white text-blue-700'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Unit ({unitLessons.length})
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('details')}
+                className={`min-h-[44px] px-3 text-xs font-semibold transition-colors lg:hidden ${
+                  activeTab === 'details'
+                    ? 'border-b-2 border-blue-700 bg-white text-blue-700'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Details
+              </button>
             </div>
-          )}
+
+            <div className="max-h-[480px] overflow-y-auto lg:max-h-[600px]">
+              {activeTab === 'videos' && renderVideoList()}
+              {activeTab === 'lessons' && lesson && renderUnitLessons()}
+              {activeTab === 'details' && renderDetails()}
+            </div>
+          </div>
         </aside>
       </div>
 

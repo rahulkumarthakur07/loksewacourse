@@ -1,33 +1,42 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { LearningProvider, useLearning } from './context/LearningContext';
 import { Layout } from './components/Layout';
 import { LandingPage } from './pages/LandingPage';
-import { CoursesPage } from './pages/CoursesPage';
-import { LearnPage } from './pages/LearnPage';
-import { PlannerPage } from './pages/PlannerPage';
+
+const CoursesPage = lazy(() =>
+  import('./pages/CoursesPage').then((m) => ({ default: m.CoursesPage }))
+);
+const LearnPage = lazy(() =>
+  import('./pages/LearnPage').then((m) => ({ default: m.LearnPage }))
+);
+const ProgressPage = lazy(() =>
+  import('./pages/ProgressPage').then((m) => ({ default: m.ProgressPage }))
+);
+const PlannerPage = lazy(() =>
+  import('./pages/PlannerPage').then((m) => ({ default: m.PlannerPage }))
+);
+
+const PageFallback: React.FC = () => (
+  <div className="mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6">
+    <div className="h-6 w-36 animate-pulse rounded bg-slate-200" />
+    <div className="h-28 animate-pulse rounded-xl bg-slate-200/70" />
+    <div className="h-20 animate-pulse rounded-xl bg-slate-200/60" />
+  </div>
+);
 
 const AppRoutes: React.FC = () => {
   const { loading, error } = useLearning();
 
   if (loading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <div className="text-center space-y-2">
-          <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-blue-700" />
-          <p className="text-sm font-medium text-slate-700">
-            Loading Loksewa syllabus & lecture database...
-          </p>
-        </div>
-      </div>
-    );
+    return <PageFallback />;
   }
 
   if (error) {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-lg font-semibold text-rose-700">
-          Failed to load course database
+          Could not load course data
         </h1>
         <p className="mt-2 text-sm text-slate-600">{error}</p>
       </div>
@@ -35,14 +44,20 @@ const AppRoutes: React.FC = () => {
   }
 
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/courses" element={<CoursesPage />} />
-      <Route path="/learn/syllabus/:syllabusId" element={<LearnPage mode="syllabus" />} />
-      <Route path="/learn/:itemId" element={<LearnPage mode="lesson" />} />
-      <Route path="/planner" element={<PlannerPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/courses" element={<CoursesPage />} />
+        <Route path="/progress" element={<ProgressPage />} />
+        <Route path="/planner" element={<PlannerPage />} />
+        <Route
+          path="/learn/syllabus/:syllabusId"
+          element={<LearnPage mode="syllabus" />}
+        />
+        <Route path="/learn/:itemId" element={<LearnPage mode="lesson" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 };
 
