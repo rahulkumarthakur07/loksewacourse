@@ -1,4 +1,5 @@
 import type {
+  ChannelRecord,
   ChapterNode,
   GroupNode,
   MissingTopicEntry,
@@ -10,6 +11,9 @@ import type {
   PlaylistInfo,
   RawLessonWithVideos,
   RawNasuDatabase,
+  RawPaper2Lesson,
+  RawPaper3GALesson,
+  RawPaper3OtherLesson,
   RawSyllabusRow,
   RawVideoMapping,
   SectionNode,
@@ -43,12 +47,20 @@ function normalizeVideo(raw: RawVideoMapping): NormalizedVideo {
   const teacher = (raw.Teacher || '').trim();
   const hasExplicitTeacher =
     Boolean(teacher) && !teacher.toLowerCase().startsWith('not stated');
+  // Paper 2/3 rows use `Chapter` instead of `Unit` and `Medium` instead of
+  // `Language`, and their `Topic_ID` is the parent syllabus ID. The lesson
+  // ID lives in `Lesson_ID` — use it so `video.Topic_ID === lesson.Topic_ID`
+  // keeps holding for every paper (paper-wide collection rows have no
+  // `Lesson_ID` and correctly keep their `Topic_ID`).
+  const lessonId = raw.Lesson_ID || raw.Topic_ID;
+  const unit = raw.Unit || raw.Chapter || '';
+  const language = raw.Language || raw.Medium || '';
 
   return {
-    key: `${raw.Topic_ID}::${raw.Video_ID || youtubeId || raw.URL}::${raw.Priority}`,
-    Topic_ID: raw.Topic_ID,
+    key: `${lessonId}::${raw.Video_ID || youtubeId || raw.URL}::${raw.Priority}`,
+    Topic_ID: lessonId,
     Paper: raw.Paper,
-    Unit: raw.Unit,
+    Unit: unit,
     Lesson: raw.Lesson,
     Video_Title: raw.Video_Title,
     URL: raw.URL,
@@ -64,7 +76,7 @@ function normalizeVideo(raw: RawVideoMapping): NormalizedVideo {
     Published: raw.Published,
     Playlist_URL: raw.Playlist_URL || '',
     Playlist_Title: raw.Playlist_Title || '',
-    Language: raw.Language,
+    Language: language,
     Coverage: raw.Coverage,
     Priority: raw.Priority,
     Free_Public: raw.Free_Public,
@@ -117,6 +129,130 @@ function normalizeLesson(
     videos,
     primaryVideo,
     gapInfo: gapMap.get(raw.Topic_ID) ?? null,
+    orderIndex,
+  };
+}
+
+function extractFirstUrl(text: string | undefined): string {
+  if (!text) return '';
+  const m = text.match(/https?:\/\/[^\s|]+/);
+  return m ? m[0] : '';
+}
+
+function primaryDisplayFromVideo(primaryVideo: NormalizedVideo | null) {
+  return {
+    Primary_Title: primaryVideo?.Video_Title || '',
+    Primary_URL: primaryVideo?.URL || '',
+    Primary_Channel: primaryVideo?.Channel || '',
+    Primary_Channel_URL: primaryVideo?.Channel_URL || '',
+    Primary_Teacher: primaryVideo?.Teacher || '',
+    Primary_Duration: primaryVideo?.Duration || '',
+    Primary_Published: primaryVideo?.Published || '',
+    Primary_Verification:
+      primaryVideo?.Verification_Method || primaryVideo?.Verification_Status || '',
+    Primary_Outdated_Flag: primaryVideo?.Outdated_Flag || 'OK',
+  };
+}
+
+function normalizePaper2Lesson(
+  raw: RawPaper2Lesson,
+  gapMap: Map<string, MissingTopicEntry>,
+  orderIndex: number
+): NormalizedLesson {
+  const videos = (raw.Videos || raw.videos || []).map(normalizeVideo);
+  const primaryVideo =
+    videos.find((v) => v.Priority === 'Primary') ?? videos[0] ?? null;
+
+  return {
+    Topic_ID: raw.Lesson_ID,
+    Paper: raw.Paper || 'Paper 2',
+    Unit: raw.Chapter || '',
+    Parent_Topic_ID: raw.Topic_ID,
+    Parent_Syllabus_Topic: raw.Syllabus_Topic || '',
+    Parent_English: '',
+    Lesson_EN: raw.Lesson_EN,
+    Lesson_NE: raw.Lesson_NE,
+    Status: raw.Nepali_Status || '',
+    Quality: raw.English_Strength || raw.Medium_Availability || '',
+    Status_Reason: raw.English_Status || '',
+    ...primaryDisplayFromVideo(primaryVideo),
+    Flags: raw.Flags || '',
+    Notes: '',
+    Search_Queries_Tried: [raw.Queries_Tried_Nepali, raw.Queries_Tried_English]
+      .filter(Boolean)
+      .join(' | '),
+    videos,
+    primaryVideo,
+    gapInfo: gapMap.get(raw.Lesson_ID) ?? null,
+    orderIndex,
+  };
+}
+
+function normalizePaper3GALesson(
+  raw: RawPaper3GALesson,
+  gapMap: Map<string, MissingTopicEntry>,
+  orderIndex: number
+): NormalizedLesson {
+  const videos = (raw.videos || []).map(normalizeVideo);
+  const primaryVideo =
+    videos.find((v) => v.Priority === 'Primary') ?? videos[0] ?? null;
+
+  return {
+    Topic_ID: raw.Lesson_ID,
+    Paper: 'Paper 3',
+    Unit: raw.Chapter || '',
+    Parent_Topic_ID: raw.Parent_Topic_ID,
+    Parent_Syllabus_Topic: raw.Syllabus?.Nepali || '',
+    Parent_English: raw.Syllabus?.English || '',
+    Lesson_EN: raw.Lesson_EN,
+    Lesson_NE: raw.Lesson_NE,
+    Status: raw.Status_Nepali || '',
+    Quality: raw.Status_English || raw.Medium_Availability || '',
+    Status_Reason: raw.Medium_Availability || '',
+    ...primaryDisplayFromVideo(primaryVideo),
+    Flags: '',
+    Notes: '',
+    Search_Queries_Tried: raw.Queries_Tried || '',
+    videos,
+    primaryVideo,
+    gapInfo: gapMap.get(raw.Lesson_ID) ?? null,
+    orderIndex,
+  };
+}
+
+function normalizePaper3OtherLesson(
+  raw: RawPaper3OtherLesson,
+  gapMap: Map<string, MissingTopicEntry>,
+  orderIndex: number
+): NormalizedLesson {
+  const videos = (raw.videos || []).map(normalizeVideo);
+  const primaryVideo =
+    videos.find((v) => v.Priority === 'Primary') ?? videos[0] ?? null;
+
+  return {
+    Topic_ID: raw.Lesson_ID,
+    Paper: raw.Paper || 'Paper 3',
+    Unit: raw.Chapter || '',
+    Parent_Topic_ID: raw.Parent_Topic_ID,
+    Parent_Syllabus_Topic: raw.Parent_Syllabus_Topic_NE || '',
+    Parent_English: '',
+    Lesson_EN: raw.Lesson_EN,
+    Lesson_NE: raw.Lesson_NE,
+    Status: raw.Status_Nepali || '',
+    Quality: raw.Status_English || raw.Medium_Availability || '',
+    Status_Reason: raw.Medium_Availability || '',
+    ...primaryDisplayFromVideo(primaryVideo),
+    Flags: raw.Outdated_Flags || '',
+    Notes: '',
+    Search_Queries_Tried: [
+      raw.Search_Queries_Tried_Nepali,
+      raw.Search_Queries_Tried_English,
+    ]
+      .filter(Boolean)
+      .join(' | '),
+    videos,
+    primaryVideo,
+    gapInfo: gapMap.get(raw.Lesson_ID) ?? null,
     orderIndex,
   };
 }
@@ -225,14 +361,82 @@ function buildHierarchy(topics: NormalizedSyllabusTopic[]): PaperNode[] {
 }
 
 export function normalizeDatabase(raw: RawNasuDatabase): NormalizedDatabase {
+  const paper1Section = raw.paper1 ?? raw.paper1_stage2;
+
   const gapMap = new Map<string, MissingTopicEntry>();
-  for (const m of raw.paper1_stage2.missing_topics || []) {
+  for (const m of paper1Section?.missing_topics || []) {
     gapMap.set(m.Topic_ID, m);
   }
+  for (const m of raw.paper2?.missing_topics || []) {
+    gapMap.set(m.Lesson_ID, {
+      Topic_ID: m.Lesson_ID,
+      Unit: m.Chapter,
+      Lesson_EN: m.Lesson,
+      Lesson_NE: '',
+      Status: m.Status || '',
+      Quality: m.Medium || '',
+      Why: m.Medium ? `${m.Medium} medium not found` : '',
+      Best_available_video: m.Available_Alternatives || '',
+      Best_available_URL: extractFirstUrl(m.Available_Alternatives),
+      Channel: '',
+      Published: '',
+      Suggested_next_step: '',
+      Search_Queries_Tried: m.Search_Queries || '',
+    });
+  }
+  for (const m of raw.paper3_general_administration?.missing_topics || []) {
+    gapMap.set(m.Lesson_ID, {
+      Topic_ID: m.Lesson_ID,
+      Unit: m.Chapter,
+      Lesson_EN: m.Lesson,
+      Lesson_NE: '',
+      Status: m.Status || '',
+      Quality: m.Medium || '',
+      Why: m.Issue || '',
+      Best_available_video: m.Best_Available || '',
+      Best_available_URL: extractFirstUrl(m.Best_Available),
+      Channel: '',
+      Published: '',
+      Suggested_next_step: m.Fallback_Advice || '',
+      Search_Queries_Tried: m.Search_Attempts || '',
+    });
+  }
+  for (const m of raw.paper3_other_groups?.missing_topics || []) {
+    gapMap.set(m.Lesson_ID, {
+      Topic_ID: m.Lesson_ID,
+      Unit: m.Chapter,
+      Lesson_EN: m.Lesson_EN,
+      Lesson_NE: m.Lesson_NE,
+      Status: m.Status || '',
+      Quality: m.Medium_Missing || '',
+      Why: m.Weak_Primary_If_Any || '',
+      Best_available_video:
+        m.Available_Alternatives_Other_Medium || m.Weak_Primary_If_Any || '',
+      Best_available_URL: extractFirstUrl(
+        m.Available_Alternatives_Other_Medium || m.Weak_Primary_If_Any
+      ),
+      Channel: '',
+      Published: '',
+      Suggested_next_step: '',
+      Search_Queries_Tried: m.Search_Queries_Tried || '',
+    });
+  }
 
-  const lessons: NormalizedLesson[] = (raw.paper1_stage2.lessons_with_videos || []).map(
-    (l, index) => normalizeLesson(l, gapMap, index)
-  );
+  const lessons: NormalizedLesson[] = [];
+  let orderIndex = 0;
+  for (const l of paper1Section?.lessons_with_videos || []) {
+    lessons.push(normalizeLesson(l, gapMap, orderIndex++));
+  }
+  for (const l of raw.paper2?.lessons || []) {
+    lessons.push(normalizePaper2Lesson(l, gapMap, orderIndex++));
+  }
+  for (const l of raw.paper3_general_administration?.lessons || []) {
+    lessons.push(normalizePaper3GALesson(l, gapMap, orderIndex++));
+  }
+  for (const l of raw.paper3_other_groups?.lessons || []) {
+    lessons.push(normalizePaper3OtherLesson(l, gapMap, orderIndex++));
+  }
+
   const lessonById = new Map<string, NormalizedLesson>();
   const lessonsByParent = new Map<string, NormalizedLesson[]>();
   const lessonsByUnit = new Map<string, NormalizedLesson[]>();
@@ -266,12 +470,37 @@ export function normalizeDatabase(raw: RawNasuDatabase): NormalizedDatabase {
   const paper3Node = papers.find((p) => p.name === 'Paper 3');
   const paper3Groups = paper3Node ? paper3Node.groups.map((g) => g.name) : [];
 
-  // Normalize all video_library rows (522) and build paper-wide PYQ/Practice/Revision collections (P1-GK-ALL, P1-GMAT-ALL)
-  const allVideos = (raw.paper1_stage2.video_library || []).map(normalizeVideo);
+  // Normalize every paper's video_library rows (Paper 1: 522, Paper 2: 545,
+  // Paper 3 GA: 495, Paper 3 other groups: 1,545) and build paper-wide
+  // PYQ/Practice/Revision collections (P1-GK-ALL, P1-GMAT-ALL)
+  const allVideos = [
+    ...(paper1Section?.video_library || []),
+    ...(raw.paper2?.video_library || []),
+    ...(raw.paper3_general_administration?.video_library || []),
+    ...(raw.paper3_other_groups?.video_library || []),
+  ].map(normalizeVideo);
 
-  // Build channel lookup for enriching practice_and_revision entries if needed
+  // Build channel lookup for enriching video entries that lack a channel URL
+  const channels: ChannelRecord[] =
+    raw.channels_unified?.map((ch) => ({
+      channel_name: ch.channel_name,
+      channel_id: ch.channel_id,
+      channel_url: ch.channel_url,
+      channel_handle_url: null,
+      video_ids: [],
+      video_count:
+        ch.total_unique_video_rows_sections ??
+        Object.values(ch.videos_by_section || {}).reduce((s, n) => s + n, 0),
+      videos_by_section: ch.videos_by_section,
+      total_unique_video_rows_sections: ch.total_unique_video_rows_sections,
+    })) ||
+    raw.channels ||
+    [];
+  const sortedChannels = [...channels].sort(
+    (a, b) => b.video_count - a.video_count
+  );
   const channelUrlByName = new Map<string, string>();
-  for (const ch of raw.channels || []) {
+  for (const ch of sortedChannels) {
     channelUrlByName.set(ch.channel_name.trim(), ch.channel_url);
   }
   for (const v of allVideos) {
@@ -369,6 +598,34 @@ export function normalizeDatabase(raw: RawNasuDatabase): NormalizedDatabase {
     .filter((t) => t.Paper !== 'Paper 3' || !defaultGroup || t.Group === defaultGroup)
     .reduce((sum, t) => sum + (t.lessons.length > 0 ? t.lessons.length : 1), 0);
 
+  const p1LibRaw = paper1Section?.video_library || [];
+  const p1UniqueVideos = new Set(
+    p1LibRaw.map((v) => v.Video_ID || v.URL).filter(Boolean)
+  ).size;
+  const counts = {
+    syllabus_rows: raw.counts?.syllabus_rows ?? syllabusTopics.length,
+    paper1_lessons: paper1Section?.lessons_with_videos?.length ?? 0,
+    paper1_video_library_rows: p1LibRaw.length,
+    paper1_unique_videos: p1UniqueVideos,
+    channels: sortedChannels.length,
+    ...(raw.counts?.lessons ? { lessons: raw.counts.lessons } : {}),
+    ...(raw.counts?.video_library_rows
+      ? { video_library_rows: raw.counts.video_library_rows }
+      : {}),
+    ...(raw.counts?.unique_videos_overall !== undefined
+      ? { unique_videos_overall: raw.counts.unique_videos_overall }
+      : {}),
+    ...(raw.counts?.unique_channels_overall !== undefined
+      ? { unique_channels_overall: raw.counts.unique_channels_overall }
+      : {}),
+    ...(raw.counts?.video_rows_missing_channel_url !== undefined
+      ? {
+          video_rows_missing_channel_url:
+            raw.counts.video_rows_missing_channel_url,
+        }
+      : {}),
+  };
+
   return {
     raw,
     project: raw.project,
@@ -376,7 +633,7 @@ export function normalizeDatabase(raw: RawNasuDatabase): NormalizedDatabase {
     officialSources: raw.official_sources,
     examStructure: raw.exam_structure || [],
     pendingStages: raw.pending_stages || [],
-    counts: raw.counts,
+    counts,
     papers,
     paper3Groups,
     syllabusTopics,
@@ -386,9 +643,9 @@ export function normalizeDatabase(raw: RawNasuDatabase): NormalizedDatabase {
     collections,
     collectionById,
     allVideos,
-    channels: [...(raw.channels || [])].sort((a, b) => b.video_count - a.video_count),
+    channels: sortedChannels,
     playlists,
-    coverageSummary: raw.paper1_stage2.coverage_summary || [],
+    coverageSummary: paper1Section?.coverage_summary || [],
     unitOrder,
     lessonsByUnit,
     totalPrimaryDurationSeconds,
@@ -402,9 +659,9 @@ let cachedPromise: Promise<NormalizedDatabase> | null = null;
 
 export function loadCourseDatabase(): Promise<NormalizedDatabase> {
   if (!cachedPromise) {
-    cachedPromise = import('../../nasu_complete_database.json').then((mod) => {
-      const raw = (mod.default ?? mod) as unknown as RawNasuDatabase;
-      return normalizeDatabase(raw);
+    cachedPromise = import('../../nasu_complete_all_papers.json').then((mod) => {
+      const rawData = (mod.default ?? mod) as unknown as RawNasuDatabase;
+      return normalizeDatabase(rawData);
     });
   }
   return cachedPromise;

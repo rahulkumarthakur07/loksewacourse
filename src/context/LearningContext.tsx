@@ -162,8 +162,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const paper1Progress = useMemo(() => {
     if (!db) return { completed: 0, total: 0, percentage: 0 };
-    const total = db.lessons.length;
-    const completed = db.lessons.filter((l) => completedLessonSet.has(l.Topic_ID)).length;
+    const paper1Lessons = db.lessons.filter((l) => l.Paper === 'Paper 1');
+    const total = paper1Lessons.length;
+    const completed = paper1Lessons.filter((l) =>
+      completedLessonSet.has(l.Topic_ID)
+    ).length;
     return {
       completed,
       total,

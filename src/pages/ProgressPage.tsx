@@ -40,6 +40,11 @@ export const ProgressPage: React.FC = () => {
   if (!db) return null;
 
   const remaining = Math.max(0, overallProgress.total - overallProgress.completed);
+  // `unitOrder` now spans every paper — keep this section Paper-1-only (14 units)
+  // so its label stays accurate.
+  const paper1Units = db.unitOrder.filter(
+    (unit) => (db.lessonsByUnit.get(unit) || [])[0]?.Paper === 'Paper 1'
+  );
 
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
@@ -183,7 +188,7 @@ export const ProgressPage: React.FC = () => {
           className="flex min-h-[52px] w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-slate-50"
         >
           <span className="text-sm font-semibold text-slate-900">
-            Paper 1 Units ({db.unitOrder.length})
+            Paper 1 Units ({paper1Units.length})
           </span>
           {showUnits ? (
             <ChevronDown className="h-4 w-4 text-slate-500" />
@@ -194,7 +199,7 @@ export const ProgressPage: React.FC = () => {
 
         {showUnits && (
           <div className="divide-y divide-slate-100 border-t border-slate-100 px-4">
-            {db.unitOrder.map((unit) => {
+            {paper1Units.map((unit) => {
               const unitLessons = db.lessonsByUnit.get(unit) || [];
               const prog = getUnitProgress(unitLessons, completedLessonSet);
               return (

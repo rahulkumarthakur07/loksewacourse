@@ -37,8 +37,11 @@ export interface RawSyllabusRow {
 
 export interface RawVideoMapping {
   Paper: string;
-  Unit: string;
+  Unit?: string;
+  Chapter?: string;
+  Group?: string;
   Topic_ID: string;
+  Lesson_ID?: string;
   Lesson: string;
   Video_Title: string;
   URL: string;
@@ -49,13 +52,17 @@ export interface RawVideoMapping {
   Published: string;
   Playlist_URL: string;
   Playlist_Title: string;
-  Language: string;
+  Language?: string;
+  Medium?: string;
+  Medium_Basis?: string;
   Topic_Covered: string;
   Coverage: string;
   Free_Public: string;
   Verification_Status: string;
   Verification_Method: string;
   Priority: string;
+  Role?: string;
+  Slot?: string;
   Outdated_Flag: string;
   Syllabus_Era: string;
   Views: string | number;
@@ -128,9 +135,20 @@ export interface ChannelRecord {
   channel_name: string;
   channel_id: string;
   channel_url: string;
-  channel_handle_url: string | null;
-  video_ids: string[];
+  channel_handle_url?: string | null;
+  video_ids?: string[];
   video_count: number;
+  // All-papers unified shape (`nasu_complete_all_papers.json`)
+  videos_by_section?: Record<string, number>;
+  total_unique_video_rows_sections?: number;
+}
+
+export interface RawUnifiedChannel {
+  channel_name: string;
+  channel_id: string;
+  channel_url: string;
+  videos_by_section?: Record<string, number>;
+  total_unique_video_rows_sections?: number;
 }
 
 export interface DatabaseCounts {
@@ -139,34 +157,212 @@ export interface DatabaseCounts {
   paper1_video_library_rows: number;
   paper1_unique_videos: number;
   channels: number;
+  // All-papers shape (new file) — optional for backward compatibility
+  lessons?: {
+    paper1: number;
+    paper2: number;
+    paper3_general_administration: number;
+    paper3_other_groups: number;
+  };
+  video_library_rows?: {
+    paper1: number;
+    paper2: number;
+    paper3_general_administration: number;
+    paper3_other_groups: number;
+  };
+  unique_videos_overall?: number;
+  unique_channels_overall?: number;
+  video_rows_missing_channel_url?: number;
+}
+
+export interface Paper1Section {
+  lessons_with_videos: RawLessonWithVideos[];
+  video_library: RawVideoMapping[];
+  missing_topics: MissingTopicEntry[];
+  practice_and_revision: RawVideoMapping[];
+  coverage_summary: CoverageSummaryRow[];
+}
+
+export interface RawPaper2Lesson {
+  Lesson_ID: string;
+  Paper: string;
+  Chapter: string;
+  Topic_ID: string;
+  Syllabus_Topic?: string;
+  Lesson_EN: string;
+  Lesson_NE: string;
+  Nepali_Status?: string;
+  English_Status?: string;
+  English_Strength?: string;
+  Medium_Availability?: string;
+  Primary_Nepali?: string;
+  Primary_Nepali_Verification?: string;
+  Primary_Nepali_Outdated?: string;
+  Primary_English?: string;
+  Alt1?: string;
+  Alt2?: string;
+  Alt3?: string;
+  Practice?: string;
+  Flags?: string;
+  Queries_Tried_Nepali?: string;
+  Queries_Tried_English?: string;
+  Videos?: RawVideoMapping[];
+  videos?: RawVideoMapping[];
+}
+
+export interface RawPaper2Missing {
+  Paper?: string;
+  Chapter: string;
+  Lesson_ID: string;
+  Lesson: string;
+  Medium?: string;
+  Status?: string;
+  Search_Queries?: string;
+  Available_Alternatives?: string;
+}
+
+export interface RawPaper2Section {
+  meta?: Record<string, unknown>;
+  lessons: RawPaper2Lesson[];
+  video_library: RawVideoMapping[];
+  missing_topics?: RawPaper2Missing[];
+  practice_revision?: RawVideoMapping[];
+  coverage_summary?: CoverageSummaryRow[];
+  channels?: unknown[];
+}
+
+export interface RawPaper3GALesson {
+  Lesson_ID: string;
+  Parent_Topic_ID: string;
+  Chapter: string;
+  Lesson_EN: string;
+  Lesson_NE: string;
+  Syllabus?: {
+    Official_No?: string;
+    Nepali?: string;
+    English?: string;
+  };
+  Medium_Availability?: string;
+  Status_Nepali?: string;
+  Status_English?: string;
+  Primary_Nepali?: RawVideoMapping | null;
+  Primary_English?: RawVideoMapping | null;
+  Alternatives?: RawVideoMapping[];
+  Practice_PYQ?: RawVideoMapping[];
+  Queries_Tried?: string;
+  videos?: RawVideoMapping[];
+}
+
+export interface RawPaper3GAMissing {
+  Lesson_ID: string;
+  Chapter: string;
+  Lesson: string;
+  Medium?: string;
+  Status?: string;
+  Issue?: string;
+  Best_Available?: string;
+  Search_Attempts?: string;
+  Fallback_Advice?: string;
+}
+
+export interface RawPaper3GASection {
+  meta?: Record<string, unknown>;
+  lessons: RawPaper3GALesson[];
+  video_library: RawVideoMapping[];
+  topic_map?: unknown;
+  missing_topics?: RawPaper3GAMissing[];
+  practice_and_revision?: RawVideoMapping[];
+  coverage_summary?: CoverageSummaryRow[];
+  topic_coverage?: unknown;
+  channels?: unknown[];
+}
+
+export interface RawPaper3OtherLesson {
+  Lesson_ID: string;
+  Paper?: string;
+  Group?: string;
+  Chapter: string;
+  Parent_Topic_ID: string;
+  Parent_Syllabus_Topic_NE?: string;
+  Lesson_EN: string;
+  Lesson_NE: string;
+  Medium_Availability?: string;
+  Status_Nepali?: string;
+  Status_English?: string;
+  Primary_Nepali_Title?: string;
+  Primary_Nepali_URL?: string;
+  Primary_Nepali_Channel?: string;
+  Primary_Nepali_Duration?: string;
+  Primary_Nepali_Published?: string;
+  Primary_English_Title?: string;
+  Primary_English_URL?: string;
+  Primary_English_Channel?: string;
+  Primary_English_Duration?: string;
+  Primary_English_Published?: string;
+  Alt1?: string;
+  Alt2?: string;
+  Alt3?: string;
+  Practice_PYQ_Optional?: string;
+  Outdated_Flags?: string;
+  Search_Queries_Tried_Nepali?: string;
+  Search_Queries_Tried_English?: string;
+  videos?: RawVideoMapping[];
+}
+
+export interface RawPaper3OtherMissing {
+  Group?: string;
+  Chapter: string;
+  Lesson_ID: string;
+  Lesson_EN: string;
+  Lesson_NE: string;
+  Medium_Missing?: string;
+  Status?: string;
+  Weak_Primary_If_Any?: string;
+  Available_Alternatives_Other_Medium?: string;
+  Search_Queries_Tried?: string;
+}
+
+export interface RawPaper3OtherSection {
+  meta?: Record<string, unknown>;
+  lessons: RawPaper3OtherLesson[];
+  video_library: RawVideoMapping[];
+  missing_topics?: RawPaper3OtherMissing[];
+  practice_pyq?: RawVideoMapping[];
+  coverage_summary?: CoverageSummaryRow[];
+  channels?: unknown[];
 }
 
 export interface RawNasuDatabase {
   project: string;
   generated: string;
+  notes?: Record<string, unknown>;
   official_sources: OfficialSources;
   exam_structure: ExamStructureRow[];
   syllabus: {
     flat: RawSyllabusRow[];
-    hierarchy_paper_group_subject_section_chapter: Record<
+    hierarchy_paper_group_subject_section_chapter?: Record<
       string,
       Record<string, Record<string, Record<string, Record<string, RawSyllabusRow[]>>>>
     >;
-    per_sheet_views: Record<string, RawSyllabusRow[]>;
+    per_sheet_views?: Record<string, RawSyllabusRow[]>;
   };
-  paper1_stage2: {
-    lessons_with_videos: RawLessonWithVideos[];
-    video_library: RawVideoMapping[];
-    missing_topics: MissingTopicEntry[];
-    practice_and_revision: RawVideoMapping[];
-    coverage_summary: CoverageSummaryRow[];
+  // Current file (`nasu_complete_all_papers.json`)
+  paper1?: Paper1Section;
+  paper2?: RawPaper2Section;
+  paper3_general_administration?: RawPaper3GASection;
+  paper3_other_groups?: RawPaper3OtherSection;
+  channels_unified?: RawUnifiedChannel[];
+  // Legacy file (`nasu_complete_database.json`) — kept for backward compatibility
+  paper1_stage2?: Paper1Section;
+  channels?: ChannelRecord[];
+  reports?: {
+    stage1_verification_report_md?: string;
+    stage2_paper1_report_md?: string;
+    stage2_paper2_report_md?: string;
+    stage2_paper3_ga_report_md?: string;
+    stage2_paper3_other_report_md?: string;
   };
-  channels: ChannelRecord[];
-  reports: {
-    stage1_verification_report_md: string;
-    stage2_paper1_report_md: string;
-  };
-  pending_stages: string[];
+  pending_stages?: string[];
   counts: DatabaseCounts;
 }
 

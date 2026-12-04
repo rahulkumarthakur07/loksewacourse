@@ -49,7 +49,7 @@ export const ChannelsPlaylistsModal: React.FC<ChannelsPlaylistsModalProps> = ({
               Curated YouTube Channels & Playlists
             </h3>
             <p className="text-xs text-slate-500">
-              {db.channels.length} channels and {db.playlists.length} playlists indexed in Paper 1
+              {db.channels.length} channels and {db.playlists.length} playlists indexed across all papers
             </p>
           </div>
           <button
